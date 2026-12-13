@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>免疫系統模擬 Immune System Simulation｜抗原、巨噬細胞、B 細胞與免疫記憶</title>
+<style>
+:root{--bg:#0d1220;--panel:#161d33;--panel2:#1d2745;--ink:#e8ecf8;--mut:#9aa7c7;--acc:#ffb454;--acc2:#5fd0a5;--bad:#ff6b7a;--line:#2a3560}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 6px;max-width:1180px;margin:0 auto}
+h1{font-size:clamp(22px,4.5vw,34px);margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 6px;font-size:15px}
+main{max-width:1180px;margin:0 auto;padding:10px 16px 24px;display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:920px){main{grid-template-columns:minmax(0,1fr) 320px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+canvas{display:block;width:100%;height:auto;border-radius:10px;background:#101830;touch-action:none}
+#board{aspect-ratio:8/5;cursor:crosshair}
+#chart{aspect-ratio:16/6;margin-top:10px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-top:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 14px;font-size:15px;cursor:pointer;min-height:42px}
+button:hover{border-color:var(--acc)}button.primary{background:var(--acc);color:#23160a;border-color:var(--acc);font-weight:700}
+button[aria-pressed="true"]{background:var(--acc2);color:#06231a;border-color:var(--acc2);font-weight:700}
+label.ctl{display:block;font-size:14px;color:var(--mut);margin:12px 0 2px}
+label.ctl b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.stat{background:var(--panel2);border-radius:10px;padding:8px 10px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+#status{font-size:15px;min-height:24px;color:var(--acc2);font-weight:600}
+.note{font-size:13.5px;color:var(--mut)}
+h2{font-size:17px;margin:4px 0 8px}
+footer{max-width:1180px;margin:0 auto;padding:0 16px 34px;color:var(--mut);font-size:13px}
+.kbd{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:0 6px;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+<h1>🛡️ 免疫系統模擬</h1>
+<p class="sub">病原體入侵組織後，巨噬細胞先吞噬、B 細胞依親和力被選殖擴增、漿細胞分泌抗體中和病原體，並留下記憶細胞——第二次遇到同一病原體時反應更快。點按畫面可直接注入病原體。</p>
+</header>
+<main>
+<section class="card">
+<canvas id="board" width="960" height="600" aria-label="免疫模擬畫布"></canvas>
+<div class="legend">
+<span><span class="dot" style="background:#ff6b7a"></span>病原體</span>
+<span><span class="dot" style="background:#c792ea"></span>巨噬細胞</span>
+<span><span class="dot" style="background:#5aa9ff"></span>B 細胞（越亮親和力越高）</span>
+<span><span class="dot" style="background:#ffd166"></span>漿細胞</span>
+<span><span class="dot" style="background:#5fd0a5"></span>抗體</span>
+<span><span class="dot" style="background:#ffffff"></span>記憶 B 細胞</span>
+</div>
+<canvas id="chart" width="960" height="360" aria-label="族群數量圖"></canvas>
+<div class="legend"><span style="color:#ff6b7a">— 病原體</span><span style="color:#5fd0a5">— 抗體</span><span style="color:#5aa9ff">— B＋漿細胞</span><span style="color:#ffffff">— 記憶細胞</span></div>
+<p id="status" role="status"></p>
+<div class="row">
+<button id="btnPlay" class="primary">⏸ 暫停</button>
+<button id="btnChallenge">🦠 新一輪挑戰（注入病原體）</button>
+<button id="btnVaccine" aria-pressed="false">💉 疫苗：關</button>
+<button id="btnReset">↺ 重置</button>
+</div>
+</section>
+<aside class="card">
+<h2>控制</h2>
+<label class="ctl">病原體劑量 <b id="vDose">40</b></label>
+<input id="rngDose" type="range" min="5" max="150" step="5" value="40">
+<label class="ctl">病原體突變率 <b id="vMut">0.010</b></label>
+<input id="rngMut" type="range" min="0" max="0.08" step="0.002" value="0.010">
+<label class="ctl">模擬速度 <b id="vSpeed">1×</b></label>
+<input id="rngSpeed" type="range" min="1" max="8" step="1" value="2">
+<div class="stats">
+<div class="stat"><div class="k">挑戰回合</div><div class="v" id="stRound">0</div></div>
+<div class="stat"><div class="k">時間（tick）</div><div class="v" id="stTime">0</div></div>
+<div class="stat"><div class="k">病原體</div><div class="v" id="stPath">0</div></div>
+<div class="stat"><div class="k">本輪峰值</div><div class="v" id="stPeak">0</div></div>
+<div class="stat"><div class="k">抗體</div><div class="v" id="stAb">0</div></div>
+<div class="stat"><div class="k">B＋漿細胞</div><div class="v" id="stB">0</div></div>
+<div class="stat"><div class="k">記憶細胞</div><div class="v" id="stMem">0</div></div>
+<div class="stat"><div class="k">上輪清除耗時</div><div class="v" id="stClear">—</div></div>
+</div>
+<h2 style="margin-top:16px">模型說明</h2>
+<p class="note">每株病原體與每個 B 細胞各有一個一維「抗原特徵」值，親和力 = exp(−(特徵差/0.06)²)。B 細胞被活化的機率與親和力成正比（選殖選擇）；活化後分裂、子代特徵小幅突變（體細胞超突變），部分分化為分泌抗體的漿細胞、部分成為長壽命記憶細胞。抗體會追蹤並中和病原體，成功率取決於其親和力；巨噬細胞則不分特徵地吞噬鄰近病原體。記憶細胞活化機率約為天真 B 細胞的 20 倍且分裂更快，因此二次反應（或接種疫苗後）清除得更快、峰值更低。病原體子代特徵依突變率漂移，突變太快時抗體可能追不上。</p>
+<p class="note">簡化之處：真實免疫還包括 T 細胞、補體、細胞激素、淋巴結結構與多表位抗原等，本模型全部省略；空間與時間尺度亦非真實比例。</p>
+</aside>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本頁為簡化的教育模擬，僅供學習免疫學概念（選殖選擇、抗體中和、免疫記憶），<strong>不是醫療建議</strong>，不能用於診斷、治療或疫苗決策。所有參數為教學設定，與人體真實數值無直接對應。資料不離開你的瀏覽器。</p>
+</footer>
+<script>
+"use strict";
+/* ---------- deterministic RNG ---------- */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function gauss(rng){let u=0,v=0;while(!u)u=rng();while(!v)v=rng();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+const clamp=(x,lo,hi)=>x<lo?lo:x>hi?hi:x;
+
+const WORLD={w:960,h:600};
+const DEFAULT_PARAMS={
+  dose:40, mutationRate:0.01, strain:0.5,
+  naiveB:26, macrophages:22,
+  pathogenBirth:0.012, pathogenDeath:0.0012, pathogenCap:420,
+  sigma:0.06,               /* affinity width */
+  activateRate:0.008,       /* naive B activation prob/tick at affinity 1 */
+  memoryBoost:20,           /* memory cells activate this many times faster */
+  divideEvery:58,           /* ticks between naive-derived divisions */
+  memoryDivideEvery:14,
+  plasmaProb:0.38,          /* daughter -> plasma cell */
+  memoryProb:0.30,          /* daughter -> memory cell */
+  bCap:320, plasmaLife:520, antibodyCap:700, antibodyLife:260,
+  somaticMut:0.012          /* B-cell trait jitter on division */
+};
+function affinity(bTrait,pTrait,sigma){
+  const s=sigma||DEFAULT_PARAMS.sigma,d=(bTrait-pTrait)/s;
+  return Math.exp(-d*d);
+}
+function mkAgent(rng,x,y){return{x:x!==undefined?x:rng()*WORLD.w,y:y!==undefined?y:rng()*WORLD.h,
+  vx:(rng()-0.5)*1.2,vy:(rng()-0.5)*1.2};}
+function createSim(params,seed){
+  const P=Object.assign({},DEFAULT_PARAMS,params||{});
+  const rng=mulberry32(seed===undefined?12345:seed);
+  const st={P,rng,time:0,round:0,pathogens:[],macrophages:[],bcells:[],plasma:[],antibodies:[],
+    history:[],peak:0,roundStart:-1,lastClearTicks:null,clearedRounds:0,vaccinated:false,
+    stats:{eaten:0,neutralized:0,activations:0,memoryActivations:0}};
+  for(let i=0;i<P.macrophages;i++)st.macrophages.push(mkAgent(rng));
+  for(let i=0;i<P.naiveB;i++){const b=mkAgent(rng);b.trait=rng();b.activated=false;b.memory=false;b.divTimer=0;st.bcells.push(b);}
+  return st;
+}
+function challenge(st,dose,strain,x,y){
+  const n=dose===undefined?st.P.dose:dose, s=strain===undefined?st.P.strain:strain;
+  for(let i=0;i<n;i++){
+    const cx=x!==undefined?x:WORLD.w*(0.3+0.4*st.rng()), cy=y!==undefined?y:WORLD.h*(0.3+0.4*st.rng());
+    const p=mkAgent(st.rng,clamp(cx+gauss(st.rng)*36,4,WORLD.w-4),clamp(cy+gauss(st.rng)*36,4,WORLD.h-4));
+    p.trait=clamp(s+gauss(st.rng)*0.008,0,1);st.pathogens.push(p);
+  }
+  st.round++;st.roundStart=st.time;st.peak=st.pathogens.length;
+  return st.pathogens.length;
+}
+function vaccinate(st,strain){
+  /* vaccine presents antigen without disease: seed memory cells near the strain trait */
+  const s=strain===undefined?st.P.strain:strain;let added=0;
+  for(let i=0;i<14;i++){const b=mkAgent(st.rng);b.trait=clamp(s+gauss(st.rng)*0.03,0,1);
+    b.activated=false;b.memory=true;b.divTimer=0;st.bcells.push(b);added++;}
+  st.vaccinated=true;return added;
+}
+function meanTrait(list){return list.length?list.reduce((a,p)=>a+p.trait,0)/list.length:NaN;}
+function counts(st){return{pathogens:st.pathogens.length,macrophages:st.macrophages.length,
+  bcells:st.bcells.length,plasma:st.plasma.length,antibodies:st.antibodies.length,
+  memory:st.bcells.filter(b=>b.memory).length,
+  activated:st.bcells.filter(b=>b.activated).length};}
+function wander(st,a,speed){
+  a.vx+=(st.rng()-0.5)*0.35;a.vy+=(st.rng()-0.5)*0.35;
+  const sp=Math.hypot(a.vx,a.vy)||1,m=Math.min(sp,speed);
+  a.vx=a.vx/sp*m;a.vy=a.vy/sp*m;a.x+=a.vx;a.y+=a.vy;
+  if(a.x<4){a.x=4;a.vx=Math.abs(a.vx);}if(a.x>WORLD.w-4){a.x=WORLD.w-4;a.vx=-Math.abs(a.vx);}
+  if(a.y<4){a.y=4;a.vy=Math.abs(a.vy);}if(a.y>WORLD.h-4){a.y=WORLD.h-4;a.vy=-Math.abs(a.vy);}
+}
+function stepSim(st){
+  const P=st.P,rng=st.rng;st.time++;
+  const pTrait=meanTrait(st.pathogens);if(st.pathogens.length)st.lastTrait=pTrait;
+  /* --- pathogens: replicate (with trait drift) / die --- */
+  const newborns=[];
+  for(const p of st.pathogens){
+    wander(st,p,0.9);
+    if(rng()<P.pathogenBirth&&st.pathogens.length+newborns.length<P.pathogenCap){
+      const c=mkAgent(rng,p.x+gauss(rng)*8,p.y+gauss(rng)*8);
+      c.trait=clamp(p.trait+gauss(rng)*P.mutationRate,0,1);newborns.push(c);
+    }
+  }
+  st.pathogens=st.pathogens.filter(()=>rng()>=P.pathogenDeath).concat(newborns);
+  if(st.pathogens.length>st.peak)st.peak=st.pathogens.length;
+  /* --- macrophages: seek nearest pathogen, phagocytose on contact --- */
+  for(const m of st.macrophages){
+    let best=null,bd=1e12;
+    for(const p of st.pathogens){const d=(p.x-m.x)**2+(p.y-m.y)**2;if(d<bd){bd=d;best=p;}}
+    if(best&&bd<260*260){const d=Math.sqrt(bd)||1;m.vx+=(best.x-m.x)/d*0.22;m.vy+=(best.y-m.y)/d*0.22;}
+    wander(st,m,1.5);
+    if(best&&bd<20*20&&rng()<0.35){best.dead=true;st.stats.eaten++;}
+  }
+  st.pathogens=st.pathogens.filter(p=>!p.dead);
+  /* --- B cells: affinity-dependent activation (clonal selection) --- */
+  const antigenPresent=st.pathogens.length>0;
+  const daughters=[];
+  for(const b of st.bcells){
+    wander(st,b,1.1);
+    if(!b.activated){
+      if(antigenPresent){
+        const aff=affinity(b.trait,pTrait,P.sigma);
+        const rate=P.activateRate*aff*(b.memory?P.memoryBoost:1);
+        if(rng()<rate){b.activated=true;b.divTimer=0;st.stats.activations++;
+          if(b.memory)st.stats.memoryActivations++;}
+      }
+    }else{
+      b.divTimer++;
+      const affNow=antigenPresent?affinity(b.trait,pTrait,P.sigma):0.5;
+      const every=(b.memory?P.memoryDivideEvery:P.divideEvery)/(0.35+affNow);
+      if(b.divTimer>=every&&st.bcells.length+daughters.length<P.bCap){
+        b.divTimer=0;
+        const d=mkAgent(rng,b.x+gauss(rng)*10,b.y+gauss(rng)*10);
+        d.trait=clamp(b.trait+gauss(rng)*P.somaticMut,0,1);
+        d.activated=true;d.memory=false;d.divTimer=0;
+        /* memory cells differentiate into plasma cells almost immediately */
+        const roll=(b.memory&&!b.hasDivided)?0:rng();b.hasDivided=true;
+        if(roll<P.plasmaProb){d.life=P.plasmaLife;st.plasma.push(d);}
+        else if(roll<P.plasmaProb+P.memoryProb*(0.25+affNow)){d.memory=true;d.activated=false;daughters.push(d);}
+        else daughters.push(d);
+      }
+      /* contraction: once antigen is gone, most activated clones die off,
+         a fraction survive as long-lived memory cells */
+      if(!antigenPresent){const r=rng();
+        if(r<0.002+0.06*affinity(b.trait,st.lastTrait===undefined?0.5:st.lastTrait,P.sigma))
+          {b.memory=true;b.activated=false;b.hasDivided=false;}
+        else if(r<0.11)b.dead=true;}
+    }
+  }
+  st.bcells=st.bcells.filter(b=>!b.dead).concat(daughters);
+  /* --- plasma cells secrete antibodies --- */
+  for(const pl of st.plasma){
+    wander(st,pl,0.6);pl.life--;
+    if(st.antibodies.length<P.antibodyCap&&rng()<0.8){
+      const ab=mkAgent(rng,pl.x,pl.y);ab.trait=pl.trait;ab.life=P.antibodyLife;st.antibodies.push(ab);
+    }
+  }
+  st.plasma=st.plasma.filter(pl=>pl.life>0);
+  /* --- antibodies home to nearest pathogen, neutralize w.p. = affinity --- */
+  const liveAb=[];
+  for(const ab of st.antibodies){
+    ab.life--;if(ab.life<=0)continue;
+    if(!ab.target||ab.target.dead)ab.target=st.pathogens.length?
+      st.pathogens[(rng()*st.pathogens.length)|0]:null;
+    const best=ab.target;
+    const bd=best?(best.x-ab.x)**2+(best.y-ab.y)**2:1e12;
+    if(best){const d=Math.sqrt(bd)||1;ab.vx=(best.x-ab.x)/d*4.0;ab.vy=(best.y-ab.y)/d*4.0;
+      ab.x+=ab.vx;ab.y+=ab.vy;
+      if(bd<14*14){if(rng()<affinity(ab.trait,best.trait,P.sigma)){best.dead=true;st.stats.neutralized++;}
+        continue; /* antibody consumed either way */}}
+    else{ab.x+=ab.vx*0.4;ab.y+=ab.vy*0.4;}
+    liveAb.push(ab);
+  }
+  st.antibodies=liveAb;
+  st.pathogens=st.pathogens.filter(p=>!p.dead);
+  /* --- round bookkeeping --- */
+  if(st.roundStart>=0&&st.pathogens.length===0){
+    st.lastClearTicks=st.time-st.roundStart;st.clearedRounds++;st.roundStart=-1;
+  }
+  if(st.time%4===0){const c=counts(st);
+    st.history.push({t:st.time,pathogens:c.pathogens,antibodies:c.antibodies,
+      b:c.bcells+c.plasma,memory:c.memory});
+    if(st.history.length>900)st.history.shift();}
+  return counts(st);
+}
+function runUntilCleared(st,maxTicks){
+  const start=st.time;let peak=st.pathogens.length;
+  for(let i=0;i<(maxTicks||6000);i++){
+    stepSim(st);if(st.pathogens.length>peak)peak=st.pathogens.length;
+    if(st.pathogens.length===0)return{ticks:st.time-start,peak,cleared:true};
+  }
+  return{ticks:maxTicks||6000,peak,cleared:false};
+}
+
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+const board=$("board"),chart=$("chart");
+const bctx=board.getContext&&board.getContext("2d");
+const cctx=chart.getContext&&chart.getContext("2d");
+let sim=createSim({dose:40,mutationRate:0.01},20261214);
+let playing=true,speed=2,vaccineOn=false;
+challenge(sim);
+function fmt(n){return n.toLocaleString("zh-Hant");}
+function draw(){
+  if(!bctx)return;
+  bctx.fillStyle="#101830";bctx.fillRect(0,0,WORLD.w,WORLD.h);
+  bctx.strokeStyle="rgba(120,140,200,0.08)";bctx.lineWidth=1;
+  for(let x=0;x<=WORLD.w;x+=60){bctx.beginPath();bctx.moveTo(x,0);bctx.lineTo(x,WORLD.h);bctx.stroke();}
+  for(let y=0;y<=WORLD.h;y+=60){bctx.beginPath();bctx.moveTo(0,y);bctx.lineTo(WORLD.w,y);bctx.stroke();}
+  const pTrait=meanTrait(sim.pathogens);
+  const circle=(a,r,fill)=>{bctx.beginPath();bctx.arc(a.x,a.y,r,0,6.2832);bctx.fillStyle=fill;bctx.fill();};
+  for(const ab of sim.antibodies){bctx.strokeStyle="rgba(95,208,165,0.9)";bctx.lineWidth=1.6;
+    bctx.beginPath();bctx.moveTo(ab.x-3,ab.y+3);bctx.lineTo(ab.x,ab.y-3);bctx.lineTo(ab.x+3,ab.y+3);bctx.stroke();}
+  for(const m of sim.macrophages){circle(m,11,"rgba(199,146,234,0.85)");circle(m,5,"rgba(90,50,140,0.9)");}
+  for(const b of sim.bcells){
+    if(b.memory&&!b.activated){circle(b,6,"#ffffff");bctx.strokeStyle="#5aa9ff";bctx.lineWidth=2;
+      bctx.beginPath();bctx.arc(b.x,b.y,6,0,6.2832);bctx.stroke();}
+    else{const aff=isNaN(pTrait)?0.3:affinity(b.trait,pTrait,sim.P.sigma);
+      circle(b,b.activated?7:5.5,`rgba(${90+Math.round(140*aff)},${150+Math.round(80*aff)},255,0.95)`);}
+  }
+  for(const pl of sim.plasma)circle(pl,7,"#ffd166");
+  for(const p of sim.pathogens){circle(p,5,"#ff6b7a");
+    bctx.strokeStyle="rgba(255,107,122,0.8)";bctx.lineWidth=1.4;
+    for(let k=0;k<6;k++){const a=k*Math.PI/3+sim.time*0.02;
+      bctx.beginPath();bctx.moveTo(p.x+Math.cos(a)*5,p.y+Math.sin(a)*5);
+      bctx.lineTo(p.x+Math.cos(a)*9,p.y+Math.sin(a)*9);bctx.stroke();}}
+  /* chart */
+  if(cctx){
+    const W=chart.width,H=chart.height;cctx.fillStyle="#101830";cctx.fillRect(0,0,W,H);
+    const hist=sim.history;
+    if(hist.length>1){
+      const maxV=Math.max(60,...hist.map(h=>Math.max(h.pathogens,h.antibodies,h.b,h.memory)));
+      const series=[["pathogens","#ff6b7a"],["antibodies","#5fd0a5"],["b","#5aa9ff"],["memory","#ffffff"]];
+      for(const[key,col]of series){cctx.strokeStyle=col;cctx.lineWidth=2;cctx.beginPath();
+        hist.forEach((h,i)=>{const x=i/(hist.length-1)*(W-16)+8,y=H-12-(h[key]/maxV)*(H-30);
+          i?cctx.lineTo(x,y):cctx.moveTo(x,y);});cctx.stroke();}
+      cctx.fillStyle="#9aa7c7";cctx.font="20px system-ui";
+      cctx.fillText("峰值刻度 "+maxV,12,26);
+    }
+  }
+}
+function refresh(){
+  const c=counts(sim);
+  $("stRound").textContent=sim.round;$("stTime").textContent=fmt(sim.time);
+  $("stPath").textContent=c.pathogens;$("stPeak").textContent=sim.peak;
+  $("stAb").textContent=c.antibodies;$("stB").textContent=c.bcells+c.plasma;
+  $("stMem").textContent=c.memory;
+  $("stClear").textContent=sim.lastClearTicks===null?"—":sim.lastClearTicks+" tick";
+  $("status").textContent=c.pathogens>0
+    ?(sim.round<=1&&!sim.vaccinated?"初次反應進行中：B 細胞選殖擴增需要時間…":"二次反應：記憶細胞快速活化中！")
+    :(sim.clearedRounds>0?"✅ 病原體已清除。按「新一輪挑戰」比較二次反應速度。":"");
+}
+function frame(){
+  if(playing){for(let i=0;i<speed;i++)stepSim(sim);}
+  draw();refresh();
+  if(typeof requestAnimationFrame==="function")requestAnimationFrame(frame);
+}
+$("btnPlay").addEventListener("click",()=>{playing=!playing;
+  $("btnPlay").textContent=playing?"⏸ 暫停":"▶ 播放";});
+$("btnChallenge").addEventListener("click",()=>{challenge(sim);playing=true;
+  $("btnPlay").textContent="⏸ 暫停";refresh();});
+$("btnVaccine").addEventListener("click",()=>{
+  if(!vaccineOn){vaccinate(sim);vaccineOn=true;
+    $("btnVaccine").textContent="💉 疫苗：已接種";$("btnVaccine").setAttribute("aria-pressed","true");}
+  refresh();});
+$("btnReset").addEventListener("click",()=>{
+  sim=createSim({dose:+$("rngDose").value,mutationRate:+$("rngMut").value},(Math.random()*1e9)|0);
+  vaccineOn=false;$("btnVaccine").textContent="💉 疫苗：關";
+  $("btnVaccine").setAttribute("aria-pressed","false");
+  challenge(sim);refresh();});
+$("rngDose").addEventListener("input",e=>{$("vDose").textContent=e.target.value;sim.P.dose=+e.target.value;});
+$("rngMut").addEventListener("input",e=>{$("vMut").textContent=(+e.target.value).toFixed(3);
+  sim.P.mutationRate=+e.target.value;});
+$("rngSpeed").addEventListener("input",e=>{speed=+e.target.value;$("vSpeed").textContent=speed+"×";});
+function injectAt(ev){
+  const r=board.getBoundingClientRect();
+  const x=(ev.clientX-r.left)/r.width*WORLD.w,y=(ev.clientY-r.top)/r.height*WORLD.h;
+  challenge(sim,sim.P.dose,sim.P.strain,x,y);refresh();
+}
+board.addEventListener("pointerdown",injectAt);
+refresh();draw();
+if(typeof requestAnimationFrame==="function")requestAnimationFrame(frame);
+
+window.__app={mulberry32,gauss,affinity,createSim,challenge,vaccinate,stepSim,counts,
+  runUntilCleared,meanTrait,DEFAULT_PARAMS,WORLD,
+  getSim:()=>sim,
+  reset:(seed)=>{sim=createSim({dose:40,mutationRate:0.01},seed);challenge(sim);refresh();return sim;}};
+</script>
+</body>
+</html>
