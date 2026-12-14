@@ -1,6 +1,6 @@
 # 免疫系統模擬 Immune System Simulation
 
-🔗 https://kavalan-whisky.github.io/immune-sim/
+🔗 https://whiskyboss.github.io/immune-sim/
 
 病原體入侵組織的代理人式（agent-based）免疫模擬：巨噬細胞吞噬、B 細胞選殖選擇、抗體中和、免疫記憶與二次反應。
 
